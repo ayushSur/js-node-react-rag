@@ -66,11 +66,76 @@ async function ensureTopicPayloadIndex(qdrant) {
 }
 
 /**
+ * Runs the dense retrieval pipeline: embeds the query with Cohere and searches Qdrant.
+ *
+ * @param {QdrantClient} qdrant - Initialized Qdrant client.
+ * @param {string} question - Cleaned user question.
+ * @param {string | undefined} topic - Optional normalized topic filter.
+ * @returns {Promise<Array<{ id: string, topic: string, source: string, text: string }>>}
+ */
+async function runDenseRetrieval(qdrant, question, topic) {
+  const t0 = Date.now();
+  if (topic) {
+    console.log(`[dense] Ensuring Qdrant payload index for topic="${topic}"...`);
+    await ensureTopicPayloadIndex(qdrant);
+    console.log(`[dense] Payload index ready (${Date.now() - t0}ms)`);
+  }
+
+  console.log('[dense] Embedding query with Cohere...');
+  const tEmbed = Date.now();
+  const [queryVector] = await embedTexts([question], { inputType: 'search_query' });
+  console.log(`[dense] Cohere embedding done (${Date.now() - tEmbed}ms)`);
+
+  console.log(`[dense] Querying Qdrant collection "${config.qdrantCollection}"...`);
+  const tQdrant = Date.now();
+  const denseResponse = await qdrant.query(config.qdrantCollection, {
+    query: queryVector,
+    limit: config.topKDense,
+    with_payload: true,
+    ...(topic ? { filter: { must: [{ key: 'topic', match: { value: topic } }] } } : {}),
+  });
+  console.log(
+    `[dense] Qdrant returned ${denseResponse.points.length} points (${Date.now() - tQdrant}ms)`
+  );
+
+  return denseResponse.points.map((hit) => ({
+    id: String(hit.id),
+    topic: hit.payload.topic,
+    source: hit.payload.source,
+    text: hit.payload.text,
+  }));
+}
+
+/**
+ * Runs the sparse retrieval pipeline: loads/uses the cached BM25 index and scores chunks.
+ *
+ * @param {string} question - Cleaned user question.
+ * @param {string | undefined} topic - Optional normalized topic filter.
+ * @returns {Promise<Array<{ id: string, topic: string, source: string, text: string }>>}
+ */
+async function runSparseRetrieval(question, topic) {
+  const t0 = Date.now();
+  console.log('[sparse] Getting BM25 index...');
+  const bm25 = await getBm25Index();
+  const tSearch = Date.now();
+  const sparseResults = bm25.search(question, config.topKSparse, { topic });
+  console.log(
+    `[sparse] BM25 returned ${sparseResults.length} results (search=${Date.now() - tSearch}ms, total=${Date.now() - t0}ms)`
+  );
+
+  return sparseResults.map((res) => ({
+    id: String(res.chunk.id),
+    topic: res.chunk.topic,
+    source: res.chunk.source,
+    text: res.chunk.text,
+  }));
+}
+
+/**
  * Executes a full Hybrid RAG query:
- * 1. Dense retrieval via Cohere query embedding + Qdrant Cloud.
- * 2. Sparse retrieval via in-memory BM25.
- * 3. Reciprocal Rank Fusion (RRF) to merge and deduplicate results.
- * 4. Grounded answer generation via Google Gemini.
+ * 1. Runs dense retrieval (Cohere + Qdrant) and sparse retrieval (BM25) in parallel.
+ * 2. Merges and deduplicates both ranked lists via Reciprocal Rank Fusion (RRF).
+ * 3. Generates a grounded answer via Google Gemini.
  *
  * @param {string} question - User's natural-language or code question.
  * @param {object} [options] - Optional query filters.
@@ -97,40 +162,12 @@ export async function askRag(question, { topic } = {}) {
     apiKey: config.qdrantApiKey,
   });
 
-  if (normalizedTopic) {
-    await ensureTopicPayloadIndex(qdrant);
-  }
-
-  // 1. Dense Retrieval (Cohere query embedding + Qdrant)
-  const [queryVector] = await embedTexts([cleanQuestion], { inputType: 'search_query' });
-  const denseResponse = await qdrant.query(config.qdrantCollection, {
-    query: queryVector,
-    limit: config.topKDense,
-    with_payload: true,
-    ...(normalizedTopic
-      ? { filter: { must: [{ key: 'topic', match: { value: normalizedTopic } }] } }
-      : {}),
-  });
-
-  const denseRanked = denseResponse.points.map((hit) => ({
-    id: String(hit.id),
-    topic: hit.payload.topic,
-    source: hit.payload.source,
-    text: hit.payload.text,
-  }));
-
-  // 2. Sparse Retrieval (BM25)
-  const bm25 = await getBm25Index();
-  const sparseResults = bm25.search(cleanQuestion, config.topKSparse, {
-    topic: normalizedTopic,
-  });
-
-  const sparseRanked = sparseResults.map((res) => ({
-    id: String(res.chunk.id),
-    topic: res.chunk.topic,
-    source: res.chunk.source,
-    text: res.chunk.text,
-  }));
+  // 1 & 2. Run Dense (Cohere + Qdrant) and Sparse (BM25) pipelines in parallel
+  console.log(`[rag] Starting hybrid search (topic=${normalizedTopic || 'all'})...`);
+  const [denseRanked, sparseRanked] = await Promise.all([
+    runDenseRetrieval(qdrant, cleanQuestion, normalizedTopic),
+    runSparseRetrieval(cleanQuestion, normalizedTopic),
+  ]);
 
   // 3. Reciprocal Rank Fusion (RRF)
   const denseIds = new Set(denseRanked.map((c) => c.id));
@@ -145,6 +182,7 @@ export async function askRag(question, { topic } = {}) {
     const matchedBy = inDense && inSparse ? 'both' : inDense ? 'dense' : 'sparse';
     return { ...chunk, matchedBy };
   });
+  console.log(`[rag] RRF fused ${topChunks.length} chunks`);
 
   // 4. Generate grounded answer with Gemini
   const contextBlock = topChunks
@@ -161,10 +199,13 @@ ${contextBlock}
 
 Question: ${cleanQuestion}`;
 
+  console.log(`[llm] Calling Gemini (${config.generationModel})...`);
+  const tLlm = Date.now();
   const response = await ai.models.generateContent({
     model: config.generationModel,
     contents: prompt,
   });
+  console.log(`[llm] Gemini responded (${Date.now() - tLlm}ms)`);
 
   return {
     answer: response.text,

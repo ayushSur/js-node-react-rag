@@ -58,15 +58,19 @@ async function handleRequest(req, res) {
   }
 
   if (req.method === 'POST' && urlPath === '/api/ask') {
+    const reqStart = Date.now();
     try {
       const body = await readJsonBody(req);
       const question = typeof body.question === 'string' ? body.question : '';
       const topic = typeof body.topic === 'string' ? body.topic : 'all';
+      console.log(`[server] POST /api/ask question="${question}" topic="${topic}"`);
 
       const result = await askRag(question, { topic });
+      console.log(`[server] POST /api/ask completed in ${Date.now() - reqStart}ms`);
       sendJson(res, 200, result);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unexpected server error';
+      console.error(`[server] POST /api/ask failed after ${Date.now() - reqStart}ms:`, err);
       sendJson(res, 400, { error: message });
     }
     return;

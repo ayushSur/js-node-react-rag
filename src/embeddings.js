@@ -50,6 +50,7 @@ export async function embedTexts(
         input_type: inputType,
         embedding_types: ['float'],
       }),
+      signal: AbortSignal.timeout(30_000),
     });
 
     if (res.ok) {
