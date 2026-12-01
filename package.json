@@ -6,6 +6,7 @@
   "scripts": {
     "fetch-docs": "node scripts/fetch-docs.js",
     "ingest": "node src/ingest.js",
+    "build-bm25": "node src/ingest.js --bm25-only",
     "query": "node src/query.js"
   },
   "dependencies": {

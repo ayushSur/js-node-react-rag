@@ -50,16 +50,21 @@ async function collectMarkdownFiles(dir, topic, baseDir = dir) {
 const ALLOWED_TOPICS = ['javascript', 'nodejs', 'react'];
 
 /**
- * Parses optional topic names from CLI arguments.
- * Defaults to all topics when no arguments are passed.
+ * Parses CLI flags and optional topic names.
+ * Defaults to all topics when no topic names are passed.
  *
  * @param {string[]} args - CLI arguments (`process.argv.slice(2)`).
- * @returns {string[]} Validated, deduplicated list of topics to ingest.
+ * @returns {{ topics: string[], bm25Only: boolean }} Parsed topics and mode flag.
  */
-function parseTopics(args) {
-  if (args.length === 0) return ALLOWED_TOPICS;
+function parseCliArgs(args) {
+  const bm25Only = args.includes('--bm25-only');
+  const topicArgs = args.filter((arg) => arg !== '--bm25-only');
 
-  const requested = args.map((arg) => arg.trim().toLowerCase()).filter(Boolean);
+  if (topicArgs.length === 0) {
+    return { topics: ALLOWED_TOPICS, bm25Only };
+  }
+
+  const requested = topicArgs.map((arg) => arg.trim().toLowerCase()).filter(Boolean);
   const invalid = requested.filter((t) => !ALLOWED_TOPICS.includes(t));
 
   if (invalid.length > 0) {
@@ -69,36 +74,31 @@ function parseTopics(args) {
     process.exit(1);
   }
 
-  return [...new Set(requested)];
+  return { topics: [...new Set(requested)], bm25Only };
 }
 
 /**
  * Executes the end-to-end ingestion workflow for all topics or selected CLI topics:
  * 1. Collects and chunks Markdown files for the selected topic(s).
  * 2. Merges the new chunks into `storage/chunks.json` for local BM25 sparse retrieval.
- * 3. Creates or validates the Qdrant collection using `config.embeddingDimension` (1024).
- * 4. Embeds up to 96 unindexed chunks per Cohere API call and upserts them to Qdrant Cloud.
+ * 3. Unless `--bm25-only` is set, creates/validates the Qdrant collection and embeds/upserts chunks.
  *
  * Usage:
- *   `npm run ingest`            -> ingests all topics
- *   `npm run ingest nodejs`     -> ingests only `nodejs`
+ *   `npm run ingest`            -> ingests all topics (BM25 + Qdrant)
+ *   `npm run ingest nodejs`     -> ingests only `nodejs` (BM25 + Qdrant)
+ *   `npm run build-bm25`        -> builds only `storage/chunks.json` for BM25
  *
  * @returns {Promise<void>}
  */
 async function main() {
-  const topics = parseTopics(process.argv.slice(2));
+  const { topics, bm25Only } = parseCliArgs(process.argv.slice(2));
 
-  if (!config.cohereApiKey || !config.qdrantUrl || !config.qdrantApiKey) {
+  if (!bm25Only && (!config.cohereApiKey || !config.qdrantUrl || !config.qdrantApiKey)) {
     console.error('Missing COHERE_API_KEY, QDRANT_URL, or QDRANT_API_KEY in .env');
     process.exit(1);
   }
 
-  const qdrant = new QdrantClient({
-    url: config.qdrantUrl,
-    apiKey: config.qdrantApiKey,
-  });
-
-  console.log(`Ingesting topic(s): ${topics.join(', ')}`);
+  console.log(`${bm25Only ? 'Building BM25 chunks' : 'Ingesting'} for topic(s): ${topics.join(', ')}`);
   const newChunks = [];
 
   for (const topic of topics) {
@@ -148,6 +148,16 @@ async function main() {
   console.log(
     `Saved ${mergedChunks.length} total chunks to local BM25 store (${config.chunksFile})`
   );
+
+  if (bm25Only) {
+    console.log('BM25 chunk store built! (Skipped Qdrant/Cohere because --bm25-only was set)');
+    return;
+  }
+
+  const qdrant = new QdrantClient({
+    url: config.qdrantUrl,
+    apiKey: config.qdrantApiKey,
+  });
 
   // Ensure Qdrant collection exists and matches Cohere's embedding dimension
   const collections = await qdrant.getCollections();

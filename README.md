@@ -45,6 +45,9 @@ js-node-react-rag/
    npm run ingest nodejs
    npm run ingest react
    npm run ingest javascript
+
+   # Or rebuild only the local BM25 chunk store (no Qdrant/Cohere calls)
+   npm run build-bm25
    ```
 4. **Ask questions via Hybrid RAG:**
    ```bash
