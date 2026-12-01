@@ -1,14 +1,15 @@
 /**
  * @fileoverview Hybrid RAG query CLI.
- * Runs dense vector retrieval (Qdrant Cloud) and sparse keyword retrieval (BM25),
- * merges both ranked lists via Reciprocal Rank Fusion (RRF), and generates a
- * grounded answer with source citations using Gemini.
+ * Runs dense vector retrieval (Cohere query embedding + Qdrant Cloud) and
+ * sparse keyword retrieval (BM25), merges both ranked lists via Reciprocal
+ * Rank Fusion (RRF), and generates a grounded answer with Gemini.
  */
 
 import fs from 'node:fs/promises';
 import { GoogleGenAI } from '@google/genai';
 import { QdrantClient } from '@qdrant/js-client-rest';
 import { config } from './config.js';
+import { embedTexts } from './embeddings.js';
 import { BM25Index } from './bm25.js';
 import { reciprocalRankFusion } from './rrf.js';
 
@@ -26,8 +27,10 @@ async function main() {
     process.exit(1);
   }
 
-  if (!config.geminiApiKey || !config.qdrantUrl || !config.qdrantApiKey) {
-    console.error('Missing GEMINI_API_KEY, QDRANT_URL, or QDRANT_API_KEY in .env');
+  if (!config.geminiApiKey || !config.cohereApiKey || !config.qdrantUrl || !config.qdrantApiKey) {
+    console.error(
+      'Missing GEMINI_API_KEY, COHERE_API_KEY, QDRANT_URL, or QDRANT_API_KEY in .env'
+    );
     process.exit(1);
   }
 
@@ -37,18 +40,15 @@ async function main() {
     apiKey: config.qdrantApiKey,
   });
 
-  // 1. Dense Retrieval (Qdrant)
-  const queryEmb = await ai.models.embedContent({
-    model: config.embeddingModel,
-    contents: question,
-  });
-  const denseResults = await qdrant.search(config.qdrantCollection, {
-    vector: queryEmb.embeddings[0].values,
+  // 1. Dense Retrieval (Cohere query embedding + Qdrant)
+  const [queryVector] = await embedTexts([question], { inputType: 'search_query' });
+  const denseResponse = await qdrant.query(config.qdrantCollection, {
+    query: queryVector,
     limit: config.topKDense,
     with_payload: true,
   });
 
-  const denseRanked = denseResults.map((hit) => ({
+  const denseRanked = denseResponse.points.map((hit) => ({
     id: String(hit.id),
     topic: hit.payload.topic,
     source: hit.payload.source,

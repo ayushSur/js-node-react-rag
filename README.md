@@ -3,7 +3,8 @@
 A learning project implementing **Hybrid Retrieval-Augmented Generation (RAG)** in JavaScript (Node.js) using:
 
 - **Dataset:** Curated official Markdown docs for **JavaScript** (MDN), **Node.js**, and **React** stored locally in `data/`
-- **Embeddings & LLM:** Google Gemini (`@google/genai` — `gemini-embedding-2` & `gemini-3.5-flash`)
+- **Embeddings:** Cohere (`embed-english-v3.0`, 1024 dims, batched up to 96 texts/request)
+- **LLM Generation:** Google Gemini (`@google/genai` — `gemini-3.5-flash`)
 - **Dense Retrieval:** Qdrant Cloud (`@qdrant/js-client-rest`)
 - **Sparse Retrieval:** BM25 keyword search (in-memory over indexed chunks)
 - **Fusion:** Reciprocal Rank Fusion (RRF)
@@ -34,10 +35,16 @@ js-node-react-rag/
    npm install
    ```
 2. **Configure environment variables:**
-   Copy `.env.example` to `.env` and fill in your `GEMINI_API_KEY`, `QDRANT_URL`, and `QDRANT_API_KEY`.
-3. **Index the docs into Qdrant Cloud (next step):**
+   Copy `.env.example` to `.env` and fill in your `GEMINI_API_KEY`, `COHERE_API_KEY`, `QDRANT_URL`, and `QDRANT_API_KEY`.
+3. **Index the docs into Qdrant Cloud (all topics, or one topic at a time):**
    ```bash
+   # Ingest all topics (javascript, nodejs, react)
    npm run ingest
+
+   # Or ingest one topic at a time
+   npm run ingest nodejs
+   npm run ingest react
+   npm run ingest javascript
    ```
 4. **Ask questions via Hybrid RAG:**
    ```bash

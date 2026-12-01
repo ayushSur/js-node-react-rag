@@ -17,10 +17,12 @@ export const ROOT_DIR = path.resolve(__dirname, '..');
  * Global application configuration.
  * @type {{
  *   geminiApiKey: string | undefined,
+ *   cohereApiKey: string | undefined,
  *   qdrantUrl: string | undefined,
  *   qdrantApiKey: string | undefined,
  *   qdrantCollection: string,
  *   embeddingModel: string,
+ *   embeddingDimension: number,
  *   generationModel: string,
  *   dataDir: string,
  *   storageDir: string,
@@ -35,12 +37,14 @@ export const ROOT_DIR = path.resolve(__dirname, '..');
  */
 export const config = {
   geminiApiKey: process.env.GEMINI_API_KEY,
+  cohereApiKey: process.env.COHERE_API_KEY,
   qdrantUrl: process.env.QDRANT_URL,
   qdrantApiKey: process.env.QDRANT_API_KEY,
-  qdrantCollection: process.env.QDRANT_COLLECTION || 'dev_docs_rag',
+  qdrantCollection: process.env.QDRANT_COLLECTION || 'dev_docs_rag_cohere',
 
-  // Models (@google/genai)
-  embeddingModel: 'gemini-embedding-2',
+  // Models (Cohere embeddings + Google Gemini generation)
+  embeddingModel: 'embed-english-v3.0',
+  embeddingDimension: 1024,
   generationModel: 'gemini-3.5-flash',
 
   // Paths

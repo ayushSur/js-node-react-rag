@@ -1,17 +1,17 @@
 /**
  * @fileoverview Indexing pipeline for the Hybrid RAG project.
  * Reads Markdown docs from `data/`, cleans and chunks them, saves the local
- * BM25 chunk store (`storage/chunks.json`), generates Gemini embeddings,
- * and upserts vectors + payloads into Qdrant Cloud.
+ * BM25 chunk store (`storage/chunks.json`), generates Cohere embeddings in batches
+ * of up to 96 texts, and upserts vectors + payloads into Qdrant Cloud.
  */
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { GoogleGenAI } from '@google/genai';
 import { QdrantClient } from '@qdrant/js-client-rest';
 import { config } from './config.js';
 import { chunkText } from './chunker.js';
+import { embedTexts, sleep } from './embeddings.js';
 
 /**
  * @typedef {object} MarkdownFileEntry
@@ -47,29 +47,59 @@ async function collectMarkdownFiles(dir, topic, baseDir = dir) {
   return files;
 }
 
+const ALLOWED_TOPICS = ['javascript', 'nodejs', 'react'];
+
 /**
- * Executes the end-to-end ingestion workflow:
- * 1. Collects and chunks Markdown files across `javascript`, `nodejs`, and `react`.
- * 2. Writes `storage/chunks.json` for local BM25 sparse retrieval.
- * 3. Creates the Qdrant collection (if missing) using the detected embedding dimension.
- * 4. Embeds chunks in batches with Gemini and upserts them to Qdrant Cloud.
+ * Parses optional topic names from CLI arguments.
+ * Defaults to all topics when no arguments are passed.
+ *
+ * @param {string[]} args - CLI arguments (`process.argv.slice(2)`).
+ * @returns {string[]} Validated, deduplicated list of topics to ingest.
+ */
+function parseTopics(args) {
+  if (args.length === 0) return ALLOWED_TOPICS;
+
+  const requested = args.map((arg) => arg.trim().toLowerCase()).filter(Boolean);
+  const invalid = requested.filter((t) => !ALLOWED_TOPICS.includes(t));
+
+  if (invalid.length > 0) {
+    console.error(
+      `Invalid topic(s): ${invalid.join(', ')}. Allowed topics: ${ALLOWED_TOPICS.join(', ')}`
+    );
+    process.exit(1);
+  }
+
+  return [...new Set(requested)];
+}
+
+/**
+ * Executes the end-to-end ingestion workflow for all topics or selected CLI topics:
+ * 1. Collects and chunks Markdown files for the selected topic(s).
+ * 2. Merges the new chunks into `storage/chunks.json` for local BM25 sparse retrieval.
+ * 3. Creates or validates the Qdrant collection using `config.embeddingDimension` (1024).
+ * 4. Embeds up to 96 unindexed chunks per Cohere API call and upserts them to Qdrant Cloud.
+ *
+ * Usage:
+ *   `npm run ingest`            -> ingests all topics
+ *   `npm run ingest nodejs`     -> ingests only `nodejs`
  *
  * @returns {Promise<void>}
  */
 async function main() {
-  if (!config.geminiApiKey || !config.qdrantUrl || !config.qdrantApiKey) {
-    console.error('Missing GEMINI_API_KEY, QDRANT_URL, or QDRANT_API_KEY in .env');
+  const topics = parseTopics(process.argv.slice(2));
+
+  if (!config.cohereApiKey || !config.qdrantUrl || !config.qdrantApiKey) {
+    console.error('Missing COHERE_API_KEY, QDRANT_URL, or QDRANT_API_KEY in .env');
     process.exit(1);
   }
 
-  const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
   const qdrant = new QdrantClient({
     url: config.qdrantUrl,
     apiKey: config.qdrantApiKey,
   });
 
-  const topics = ['javascript', 'nodejs', 'react'];
-  const allChunks = [];
+  console.log(`Ingesting topic(s): ${topics.join(', ')}`);
+  const newChunks = [];
 
   for (const topic of topics) {
     const topicDir = path.join(config.dataDir, topic);
@@ -89,7 +119,7 @@ async function main() {
           .update(`${topic}:${file.source}:${idx}`)
           .digest('hex');
 
-        allChunks.push({
+        newChunks.push({
           id,
           topic,
           source: `${topic}/${file.source}`,
@@ -100,56 +130,88 @@ async function main() {
     }
   }
 
-  console.log(`Total chunks to index: ${allChunks.length}`);
-  if (allChunks.length === 0) return;
+  console.log(`Total chunks to index: ${newChunks.length}`);
+  if (newChunks.length === 0) return;
 
-  // Save chunks locally for BM25 sparse retrieval
+  // Merge into local BM25 chunk store so ingesting one topic preserves previously ingested topics
   await fs.mkdir(config.storageDir, { recursive: true });
-  await fs.writeFile(config.chunksFile, JSON.stringify(allChunks, null, 2), 'utf8');
-  console.log(`Saved local BM25 chunk store to ${config.chunksFile}`);
+  const existingChunks = await fs
+    .readFile(config.chunksFile, 'utf8')
+    .then((raw) => JSON.parse(raw))
+    .catch(() => []);
+  const selectedTopicSet = new Set(topics);
+  const mergedChunks = [
+    ...existingChunks.filter((chunk) => !selectedTopicSet.has(chunk.topic)),
+    ...newChunks,
+  ];
+  await fs.writeFile(config.chunksFile, JSON.stringify(mergedChunks, null, 2), 'utf8');
+  console.log(
+    `Saved ${mergedChunks.length} total chunks to local BM25 store (${config.chunksFile})`
+  );
 
-  // Embed first chunk to detect vector dimension and ensure Qdrant collection exists
-  const sampleRes = await ai.models.embedContent({
-    model: config.embeddingModel,
-    contents: allChunks[0].text,
-  });
-  const vectorSize = sampleRes.embeddings[0].values.length;
-
+  // Ensure Qdrant collection exists and matches Cohere's embedding dimension
   const collections = await qdrant.getCollections();
   const exists = collections.collections.some((c) => c.name === config.qdrantCollection);
 
   if (!exists) {
     await qdrant.createCollection(config.qdrantCollection, {
-      vectors: { size: vectorSize, distance: 'Cosine' },
+      vectors: { size: config.embeddingDimension, distance: 'Cosine' },
     });
-    console.log(`Created Qdrant collection "${config.qdrantCollection}" (size=${vectorSize})`);
+    console.log(
+      `Created Qdrant collection "${config.qdrantCollection}" (size=${config.embeddingDimension})`
+    );
+  } else {
+    const info = await qdrant.getCollection(config.qdrantCollection);
+    const existingSize = info.config?.params?.vectors?.size;
+    if (existingSize && existingSize !== config.embeddingDimension) {
+      throw new Error(
+        `Qdrant collection "${config.qdrantCollection}" has vector size ${existingSize}, expected ${config.embeddingDimension}. Delete/recreate it or set a new QDRANT_COLLECTION in .env.`
+      );
+    }
   }
 
-  // Embed and upsert in small batches
-  const batchSize = 20;
-  for (let i = 0; i < allChunks.length; i += batchSize) {
-    const batch = allChunks.slice(i, i + batchSize);
-    const points = [];
+  // Embed in batches of up to 96 texts per Cohere request, skipping already-indexed chunks
+  const batchSize = 96;
+  const batchDelayMs = 1000;
 
-    for (const chunk of batch) {
-      const embRes = await ai.models.embedContent({
-        model: config.embeddingModel,
-        contents: chunk.text,
-      });
-      points.push({
-        id: chunk.id,
-        vector: embRes.embeddings[0].values,
-        payload: {
-          topic: chunk.topic,
-          source: chunk.source,
-          chunkIndex: chunk.chunkIndex,
-          text: chunk.text,
-        },
-      });
+  for (let i = 0; i < newChunks.length; i += batchSize) {
+    const batch = newChunks.slice(i, i + batchSize);
+    const existingPoints = await qdrant.retrieve(config.qdrantCollection, {
+      ids: batch.map((c) => c.id),
+      with_payload: false,
+      with_vector: false,
+    });
+    const existingIds = new Set(existingPoints.map((p) => String(p.id)));
+    const pendingChunks = batch.filter((c) => !existingIds.has(c.id));
+
+    const processedCount = Math.min(i + batchSize, newChunks.length);
+    if (pendingChunks.length === 0) {
+      console.log(`Skipped ${processedCount}/${newChunks.length} chunks (already indexed)`);
+      continue;
     }
 
+    const vectors = await embedTexts(
+      pendingChunks.map((c) => c.text),
+      { inputType: 'search_document' }
+    );
+
+    const points = pendingChunks.map((chunk, idx) => ({
+      id: chunk.id,
+      vector: vectors[idx],
+      payload: {
+        topic: chunk.topic,
+        source: chunk.source,
+        chunkIndex: chunk.chunkIndex,
+        text: chunk.text,
+      },
+    }));
+
     await qdrant.upsert(config.qdrantCollection, { wait: true, points });
-    console.log(`Upserted ${Math.min(i + batchSize, allChunks.length)}/${allChunks.length} chunks`);
+    console.log(`Upserted ${processedCount}/${newChunks.length} chunks (+${points.length} new)`);
+
+    if (i + batchSize < newChunks.length) {
+      await sleep(batchDelayMs);
+    }
   }
 
   console.log('Ingestion complete!');
