@@ -1,3 +1,10 @@
+/**
+ * @fileoverview Hybrid RAG query CLI.
+ * Runs dense vector retrieval (Qdrant Cloud) and sparse keyword retrieval (BM25),
+ * merges both ranked lists via Reciprocal Rank Fusion (RRF), and generates a
+ * grounded answer with source citations using Gemini.
+ */
+
 import fs from 'node:fs/promises';
 import { GoogleGenAI } from '@google/genai';
 import { QdrantClient } from '@qdrant/js-client-rest';
@@ -5,6 +12,13 @@ import { config } from './config.js';
 import { BM25Index } from './bm25.js';
 import { reciprocalRankFusion } from './rrf.js';
 
+/**
+ * Parses the user question from CLI arguments, executes hybrid retrieval
+ * (Qdrant dense + BM25 sparse + RRF), and prints the Gemini-generated answer
+ * along with the top fused source citations.
+ *
+ * @returns {Promise<void>}
+ */
 async function main() {
   const question = process.argv.slice(2).join(' ').trim();
   if (!question) {

@@ -1,11 +1,11 @@
 /**
- * One-time script to download curated official Markdown docs for:
+ * @fileoverview One-time script to download curated official Markdown docs for:
  *   1. JavaScript (MDN Web Docs)
  *   2. Node.js (Node.js core API docs)
  *   3. React (react.dev Learn & Reference docs)
  *
  * Uses shallow sparse git clones in a temp directory and copies only the
- * selected Markdown files into ./data/{javascript,nodejs,react}/.
+ * selected Markdown files into `./data/{javascript,nodejs,react}/`.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -17,10 +17,26 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '..', 'data');
 
+/**
+ * Executes a `git` CLI command synchronously with inherited stdio.
+ *
+ * @param {string[]} args - Arguments passed to `git`.
+ * @param {string} cwd - Working directory for the command.
+ * @returns {void}
+ */
 function runGit(args, cwd) {
   execFileSync('git', args, { cwd, stdio: 'inherit' });
 }
 
+/**
+ * Recursively copies `.md` and `.mdx` files from `srcDir` to `destDir`
+ * that satisfy `filterFn`.
+ *
+ * @param {string} srcDir - Source directory path.
+ * @param {string} destDir - Destination directory path.
+ * @param {(filePath: string) => boolean} [filterFn] - Optional predicate to include/exclude files.
+ * @returns {Promise<number>} Number of files copied.
+ */
 async function copyDirFiltered(srcDir, destDir, filterFn = () => true) {
   const entries = await fs.readdir(srcDir, { withFileTypes: true });
   let count = 0;
@@ -40,6 +56,18 @@ async function copyDirFiltered(srcDir, destDir, filterFn = () => true) {
   return count;
 }
 
+/**
+ * Performs a shallow sparse git clone of `repoUrl`, extracts only `sparsePaths`,
+ * copies matching Markdown files into `data/<targetSubdir>/`, and removes the temp clone.
+ *
+ * @param {object} options - Fetch options.
+ * @param {string} options.name - Short label used for logging and temp directory naming.
+ * @param {string} options.repoUrl - Git repository URL to clone.
+ * @param {string[]} options.sparsePaths - Repository-relative directories to sparse-checkout.
+ * @param {string} options.targetSubdir - Subdirectory under `data/` where files are saved.
+ * @param {(filePath: string) => boolean} [options.postFilter] - Optional file filter applied during copy.
+ * @returns {Promise<number>} Total number of Markdown files saved.
+ */
 async function sparseCloneAndCopy({ name, repoUrl, sparsePaths, targetSubdir, postFilter }) {
   const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), `rag-fetch-${name}-`));
   const repoDir = path.join(tmpBase, 'repo');
@@ -79,6 +107,11 @@ async function sparseCloneAndCopy({ name, repoUrl, sparsePaths, targetSubdir, po
   }
 }
 
+/**
+ * Downloads curated Node.js, React, and JavaScript documentation into `./data/`.
+ *
+ * @returns {Promise<void>}
+ */
 async function main() {
   await fs.mkdir(DATA_DIR, { recursive: true });
 

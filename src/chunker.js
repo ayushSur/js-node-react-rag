@@ -1,8 +1,14 @@
 /**
- * Cleans raw Markdown (strips YAML frontmatter and collapses excess whitespace)
- * and splits it into overlapping chunks for indexing.
+ * @fileoverview Markdown cleaning and overlapping text chunking utilities.
  */
 
+/**
+ * Strips YAML frontmatter (`--- ... ---`), normalizes line endings to `\n`,
+ * and collapses 3 or more consecutive newlines into a single blank line.
+ *
+ * @param {string} rawText - Raw Markdown file content.
+ * @returns {string} Cleaned Markdown text ready for chunking.
+ */
 export function cleanMarkdown(rawText) {
   // Remove YAML frontmatter (--- ... ---)
   const withoutFrontmatter = rawText.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
@@ -10,6 +16,16 @@ export function cleanMarkdown(rawText) {
   return withoutFrontmatter.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+/**
+ * Splits Markdown text into overlapping character chunks, preferring to break
+ * at paragraph boundaries (`\n\n`) when one occurs in the second half of the window.
+ *
+ * @param {string} text - Raw or pre-cleaned Markdown text.
+ * @param {object} [options] - Chunking configuration.
+ * @param {number} [options.chunkSize=1000] - Maximum character length per chunk.
+ * @param {number} [options.chunkOverlap=150] - Number of overlapping characters carried into the next chunk.
+ * @returns {string[]} Array of non-empty trimmed text chunks.
+ */
 export function chunkText(text, { chunkSize = 1000, chunkOverlap = 150 } = {}) {
   const cleaned = cleanMarkdown(text);
   if (!cleaned) return [];

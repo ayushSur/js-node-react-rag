@@ -1,3 +1,10 @@
+/**
+ * @fileoverview Indexing pipeline for the Hybrid RAG project.
+ * Reads Markdown docs from `data/`, cleans and chunks them, saves the local
+ * BM25 chunk store (`storage/chunks.json`), generates Gemini embeddings,
+ * and upserts vectors + payloads into Qdrant Cloud.
+ */
+
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -6,6 +13,21 @@ import { QdrantClient } from '@qdrant/js-client-rest';
 import { config } from './config.js';
 import { chunkText } from './chunker.js';
 
+/**
+ * @typedef {object} MarkdownFileEntry
+ * @property {string} topic - Domain name (`javascript`, `nodejs`, or `react`).
+ * @property {string} source - POSIX relative path from the topic root.
+ * @property {string} fullPath - Absolute filesystem path to the Markdown file.
+ */
+
+/**
+ * Recursively collects all `.md` and `.mdx` files inside a topic directory.
+ *
+ * @param {string} dir - Directory currently being traversed.
+ * @param {string} topic - Topic label attached to discovered files.
+ * @param {string} [baseDir=dir] - Root topic directory used to compute relative paths.
+ * @returns {Promise<MarkdownFileEntry[]>} List of discovered Markdown file entries.
+ */
 async function collectMarkdownFiles(dir, topic, baseDir = dir) {
   const entries = await fs.readdir(dir, { withFileTypes: true });
   const files = [];
@@ -25,6 +47,15 @@ async function collectMarkdownFiles(dir, topic, baseDir = dir) {
   return files;
 }
 
+/**
+ * Executes the end-to-end ingestion workflow:
+ * 1. Collects and chunks Markdown files across `javascript`, `nodejs`, and `react`.
+ * 2. Writes `storage/chunks.json` for local BM25 sparse retrieval.
+ * 3. Creates the Qdrant collection (if missing) using the detected embedding dimension.
+ * 4. Embeds chunks in batches with Gemini and upserts them to Qdrant Cloud.
+ *
+ * @returns {Promise<void>}
+ */
 async function main() {
   if (!config.geminiApiKey || !config.qdrantUrl || !config.qdrantApiKey) {
     console.error('Missing GEMINI_API_KEY, QDRANT_URL, or QDRANT_API_KEY in .env');
