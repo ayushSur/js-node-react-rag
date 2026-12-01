@@ -69,13 +69,16 @@ export class BM25Index {
    *
    * @param {string} query - User search query.
    * @param {number} [topK=10] - Maximum number of results to return.
+   * @param {object} [options] - Optional search filters.
+   * @param {string} [options.topic] - Optional topic filter (`javascript`, `nodejs`, or `react`).
    * @returns {BM25SearchResult[]} Ranked chunks sorted by descending BM25 score.
    */
-  search(query, topK = 10) {
+  search(query, topK = 10, { topic } = {}) {
     const queryTerms = tokenize(query);
     const scores = [];
 
     for (let i = 0; i < this.docCount; i++) {
+      if (topic && this.chunks[i].topic !== topic) continue;
       const tokens = this.docTokens[i];
       const docLen = tokens.length;
       if (docLen === 0) continue;

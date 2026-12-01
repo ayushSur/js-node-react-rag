@@ -49,7 +49,11 @@ js-node-react-rag/
    # Or rebuild only the local BM25 chunk store (no Qdrant/Cohere calls)
    npm run build-bm25
    ```
-4. **Ask questions via Hybrid RAG:**
+4. **Ask questions via Hybrid RAG (CLI or Web UI):**
    ```bash
+   # CLI
    npm run query "How does useEffect cleanup work in React?"
+
+   # Local Web UI (http://localhost:3000)
+   npm run ui
    ```

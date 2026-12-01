@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hybrid RAG — JS, Node.js &amp; React Docs</title>
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/styles/github-dark.min.css"
+    />
+    <style>
+      :root {
+        --bg: #0d1117;
+        --surface: #161b22;
+        --surface-2: #1f2630;
+        --border: #30363d;
+        --text: #e6edf3;
+        --muted: #8b949e;
+        --accent: #58a6ff;
+        --accent-soft: rgba(88, 166, 255, 0.14);
+        --green: #3fb950;
+        --amber: #d29922;
+        --purple: #a371f7;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.6;
+      }
+
+      .container {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 28px 20px 64px;
+      }
+
+      header {
+        margin-bottom: 24px;
+      }
+
+      h1 {
+        margin: 0 0 6px;
+        font-size: 1.5rem;
+        font-weight: 650;
+      }
+
+      .subtitle {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.92rem;
+      }
+
+      .query-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px;
+        margin-bottom: 20px;
+      }
+
+      .topics {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+
+      .topic-btn {
+        background: var(--surface-2);
+        color: var(--muted);
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 5px 13px;
+        font-size: 0.85rem;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+
+      .topic-btn.active {
+        background: var(--accent-soft);
+        color: var(--accent);
+        border-color: var(--accent);
+        font-weight: 600;
+      }
+
+      .input-row {
+        display: flex;
+        gap: 10px;
+      }
+
+      input[type='text'] {
+        flex: 1;
+        background: var(--bg);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 11px 14px;
+        font-size: 0.98rem;
+        outline: none;
+      }
+
+      input[type='text']:focus {
+        border-color: var(--accent);
+      }
+
+      .ask-btn {
+        background: var(--accent);
+        color: #0d1117;
+        border: none;
+        border-radius: 8px;
+        padding: 0 20px;
+        font-size: 0.95rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .ask-btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      .examples {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 12px;
+      }
+
+      .example-chip {
+        background: transparent;
+        color: var(--muted);
+        border: 1px dashed var(--border);
+        border-radius: 6px;
+        padding: 4px 10px;
+        font-size: 0.8rem;
+        cursor: pointer;
+      }
+
+      .example-chip:hover {
+        color: var(--text);
+        border-color: var(--muted);
+      }
+
+      .status {
+        color: var(--muted);
+        font-size: 0.9rem;
+        margin: 12px 0;
+      }
+
+      .error-box {
+        background: rgba(248, 81, 73, 0.12);
+        border: 1px solid #f85149;
+        color: #ffa198;
+        padding: 12px 14px;
+        border-radius: 8px;
+        margin-bottom: 16px;
+      }
+
+      .answer-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 20px 22px;
+        margin-bottom: 20px;
+      }
+
+      .answer-card h2,
+      .answer-card h3 {
+        margin-top: 1.2em;
+        margin-bottom: 0.5em;
+      }
+
+      .answer-card > :first-child {
+        margin-top: 0;
+      }
+
+      .answer-card pre {
+        position: relative;
+        background: #0b0f14;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 14px;
+        overflow-x: auto;
+        margin: 14px 0;
+      }
+
+      .answer-card code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.88rem;
+      }
+
+      .answer-card :not(pre) > code {
+        background: var(--surface-2);
+        padding: 2px 6px;
+        border-radius: 4px;
+      }
+
+      .copy-btn {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        background: var(--surface-2);
+        color: var(--muted);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 3px 9px;
+        font-size: 0.75rem;
+        cursor: pointer;
+      }
+
+      .copy-btn:hover {
+        color: var(--text);
+      }
+
+      .sources-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 10px;
+        color: var(--muted);
+        font-size: 0.88rem;
+      }
+
+      .source-item {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 12px 14px;
+        margin-bottom: 10px;
+      }
+
+      .source-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 6px;
+        font-size: 0.83rem;
+      }
+
+      .badge {
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 0.75rem;
+        font-weight: 600;
+      }
+
+      .badge-both {
+        background: rgba(63, 185, 80, 0.16);
+        color: var(--green);
+      }
+
+      .badge-dense {
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+
+      .badge-sparse {
+        background: rgba(210, 153, 34, 0.16);
+        color: var(--amber);
+      }
+
+      .badge-topic {
+        background: rgba(163, 113, 247, 0.16);
+        color: var(--purple);
+      }
+
+      .source-path {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        color: var(--text);
+      }
+
+      .source-preview {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.84rem;
+        white-space: pre-wrap;
+        max-height: 110px;
+        overflow-y: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <h1>Hybrid RAG Explorer</h1>
+        <p class="subtitle">
+          Cohere Dense Search (Qdrant) + BM25 Sparse Search + Reciprocal Rank Fusion &rarr; Gemini
+        </p>
+      </header>
+
+      <section class="query-card">
+        <div class="topics" id="topics">
+          <button class="topic-btn active" data-topic="all" type="button">All Topics</button>
+          <button class="topic-btn" data-topic="javascript" type="button">JavaScript</button>
+          <button class="topic-btn" data-topic="nodejs" type="button">Node.js</button>
+          <button class="topic-btn" data-topic="react" type="button">React</button>
+        </div>
+
+        <form id="query-form" class="input-row">
+          <input
+            id="question-input"
+            type="text"
+            placeholder="Ask a question about JavaScript, Node.js, or React..."
+            autocomplete="off"
+            required
+          />
+          <button id="ask-btn" class="ask-btn" type="submit">Ask</button>
+        </form>
+
+        <div class="examples">
+          <button class="example-chip" type="button">What is let vs var in JavaScript?</button>
+          <button class="example-chip" type="button">How does useEffect cleanup work in React?</button>
+          <button class="example-chip" type="button">How do Node.js streams handle backpressure?</button>
+        </div>
+      </section>
+
+      <div id="status" class="status" hidden></div>
+      <div id="error-box" class="error-box" hidden></div>
+
+      <section id="result-section" hidden>
+        <article id="answer-card" class="answer-card"></article>
+
+        <div class="sources-header">
+          <span>Top Retrieved Chunks (RRF)</span>
+          <span id="stats-label"></span>
+        </div>
+        <div id="sources-list"></div>
+      </section>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/highlight.min.js"></script>
+    <script>
+      const form = document.getElementById('query-form');
+      const input = document.getElementById('question-input');
+      const askBtn = document.getElementById('ask-btn');
+      const statusEl = document.getElementById('status');
+      const errorBox = document.getElementById('error-box');
+      const resultSection = document.getElementById('result-section');
+      const answerCard = document.getElementById('answer-card');
+      const statsLabel = document.getElementById('stats-label');
+      const sourcesList = document.getElementById('sources-list');
+
+      let selectedTopic = 'all';
+
+      document.getElementById('topics').addEventListener('click', (e) => {
+        const btn = e.target.closest('.topic-btn');
+        if (!btn) return;
+        document.querySelectorAll('.topic-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedTopic = btn.dataset.topic;
+      });
+
+      document.querySelectorAll('.example-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          input.value = chip.textContent;
+          form.requestSubmit();
+        });
+      });
+
+      function renderMarkdown(markdownText) {
+        if (window.marked) {
+          return window.marked.parse(markdownText, { breaks: true });
+        }
+        const pre = document.createElement('pre');
+        pre.textContent = markdownText;
+        return pre.outerHTML;
+      }
+
+      function enhanceCodeBlocks(container) {
+        container.querySelectorAll('pre code').forEach((block) => {
+          if (window.hljs) {
+            window.hljs.highlightElement(block);
+          }
+          const pre = block.parentElement;
+          const copyBtn = document.createElement('button');
+          copyBtn.className = 'copy-btn';
+          copyBtn.type = 'button';
+          copyBtn.textContent = 'Copy';
+          copyBtn.addEventListener('click', async () => {
+            await navigator.clipboard.writeText(block.textContent || '');
+            copyBtn.textContent = 'Copied!';
+            setTimeout(() => (copyBtn.textContent = 'Copy'), 1500);
+          });
+          pre.appendChild(copyBtn);
+        });
+      }
+
+      function renderSources(sources, stats) {
+        statsLabel.textContent =
+          `Dense: ${stats.denseCount} · Sparse: ${stats.sparseCount} · Fused: ${stats.fusedCount} · ${stats.durationMs}ms`;
+        sourcesList.innerHTML = '';
+
+        sources.forEach((src, idx) => {
+          const item = document.createElement('div');
+          item.className = 'source-item';
+
+          const meta = document.createElement('div');
+          meta.className = 'source-meta';
+
+          const matchLabel =
+            src.matchedBy === 'both'
+              ? 'Dense + Sparse'
+              : src.matchedBy === 'dense'
+                ? 'Dense'
+                : 'Sparse (BM25)';
+
+          meta.innerHTML = `
+            <strong>[${idx + 1}]</strong>
+            <span class="source-path"></span>
+            <span class="badge badge-topic">${src.topic}</span>
+            <span class="badge badge-${src.matchedBy}">${matchLabel}</span>
+            <span style="color: var(--muted)">rrf=${src.rrfScore.toFixed(4)}</span>
+          `;
+          meta.querySelector('.source-path').textContent = src.source;
+
+          const preview = document.createElement('p');
+          preview.className = 'source-preview';
+          preview.textContent = src.text;
+
+          item.appendChild(meta);
+          item.appendChild(preview);
+          sourcesList.appendChild(item);
+        });
+      }
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const question = input.value.trim();
+        if (!question) return;
+
+        askBtn.disabled = true;
+        errorBox.hidden = true;
+        resultSection.hidden = true;
+        statusEl.hidden = false;
+        statusEl.textContent = 'Searching Qdrant + BM25, fusing with RRF, and generating answer...';
+
+        try {
+          const res = await fetch('/api/ask', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ question, topic: selectedTopic }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || 'Request failed');
+          }
+
+          answerCard.innerHTML = renderMarkdown(data.answer || '');
+          enhanceCodeBlocks(answerCard);
+          renderSources(data.sources || [], data.stats || {});
+          resultSection.hidden = false;
+        } catch (err) {
+          errorBox.textContent = err.message;
+          errorBox.hidden = false;
+        } finally {
+          statusEl.hidden = true;
+          askBtn.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>
